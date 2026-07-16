@@ -1,0 +1,17 @@
+[package]
+name = "reaction"
+version = "0.1.0"
+edition = "2021"
+description = "Gray-Scott reaction-diffusion core compiled to WebAssembly"
+
+[lib]
+# raw C-ABI module (no wasm-bindgen) -> exports plain functions + `memory`,
+# matching the embedded preview so the produced .wasm is a drop-in replacement.
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3      # favour speed — this is the module you benchmark against JS
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

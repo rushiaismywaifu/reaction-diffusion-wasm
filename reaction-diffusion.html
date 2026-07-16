@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>櫻花演算 · Reaction-Diffusion</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+TC:wght@400;500&family=Noto+Serif+TC:wght@500;600;700&family=Zen+Maru+Gothic:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0d1c; --bg2:#111330; --bg3:#161a3d;
+    --panel:rgba(20,23,48,0.58); --panel-solid:#141733;
+    --line:rgba(255,183,197,0.14); --line-strong:rgba(255,183,197,0.30);
+    --sakura:#ffb7c5; --sakura-soft:#f6cdd6; --gold:#ffd68c;
+    --indigo:#7b74e0; --indigo-dim:#514c9e;
+    --text:#e9e7f6; --muted:#9297c0; --muted-dim:#6b6f97;
+    --serif:'Noto Serif TC',serif; --maru:'Zen Maru Gothic',sans-serif;
+    --sans:'Noto Sans TC',sans-serif; --mono:'JetBrains Mono',monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:
+      radial-gradient(1200px 700px at 78% -8%, rgba(123,116,224,0.16), transparent 60%),
+      radial-gradient(900px 600px at 8% 108%, rgba(255,183,197,0.09), transparent 55%),
+      linear-gradient(180deg,var(--bg) 0%, var(--bg2) 55%, var(--bg) 100%);
+    color:var(--text); font-family:var(--sans); line-height:1.6;
+    min-height:100%; overflow-x:hidden; -webkit-font-smoothing:antialiased;
+  }
+  #stars{position:fixed; inset:0; z-index:0; pointer-events:none}
+  .wrap{position:relative; z-index:1; max-width:1120px; margin:0 auto; padding:32px 22px 56px}
+
+  /* header */
+  header{display:flex; align-items:flex-end; justify-content:space-between; gap:20px; flex-wrap:wrap; margin-bottom:26px}
+  .brand .eyebrow{font-family:var(--maru); font-size:.72rem; letter-spacing:.42em; text-transform:uppercase; color:var(--sakura); opacity:.75; margin-bottom:8px; padding-left:.2em}
+  .brand h1{font-family:var(--serif); font-weight:700; font-size:clamp(1.9rem,4.6vw,2.9rem); letter-spacing:.04em; line-height:1.12}
+  .brand h1 .en{display:block; font-family:var(--mono); font-weight:400; font-size:.9rem; letter-spacing:.34em; color:var(--muted); margin-top:10px; text-transform:uppercase}
+  .brand h1 .accent{color:var(--sakura)}
+  .stack-badge{display:flex; align-items:center; gap:10px; font-family:var(--mono); font-size:.7rem; letter-spacing:.12em; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:8px 14px; background:rgba(255,255,255,.02)}
+  .dot{width:7px; height:7px; border-radius:50%; background:var(--sakura); box-shadow:0 0 10px var(--sakura)}
+
+  /* layout */
+  .grid{display:grid; grid-template-columns:minmax(0,1.35fr) minmax(300px,.9fr); gap:22px; align-items:start}
+  @media(max-width:860px){ .grid{grid-template-columns:1fr} }
+
+  .card{background:var(--panel); border:1px solid var(--line); border-radius:20px; backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px)}
+
+  /* canvas stage */
+  .stage{padding:16px; position:relative; overflow:hidden}
+  .stage::before{content:''; position:absolute; inset:0; border-radius:20px; padding:1px; background:linear-gradient(135deg, rgba(255,183,197,.5), transparent 40%, transparent 62%, rgba(123,116,224,.4)); -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude; pointer-events:none; opacity:.7}
+  .canvas-frame{position:relative; width:100%; aspect-ratio:1/1; border-radius:13px; overflow:hidden; background:#05060f; box-shadow:inset 0 0 0 1px rgba(0,0,0,.5), 0 18px 50px -20px rgba(0,0,0,.8)}
+  #view{position:absolute; inset:0; width:100%; height:100%; display:block; cursor:crosshair; touch-action:none}
+  .cap{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; padding:0 4px; font-family:var(--maru); font-size:.76rem; color:var(--muted)}
+  .cap .hint{display:flex; align-items:center; gap:7px}
+  .cap .hint svg{opacity:.7}
+
+  /* perf readout */
+  .perf{padding:18px 20px 20px; margin-bottom:18px}
+  .perf .top{display:flex; align-items:baseline; justify-content:space-between; gap:10px}
+  .engine-name{font-family:var(--serif); font-weight:600; font-size:1.02rem; letter-spacing:.06em}
+  .engine-name b{color:var(--sakura)}
+  .fps{font-family:var(--mono); font-weight:700; font-size:2.15rem; line-height:1; color:var(--gold); letter-spacing:.01em}
+  .fps span{font-size:.8rem; color:var(--muted); font-weight:400; margin-left:5px; letter-spacing:.1em}
+  .subrow{display:flex; gap:18px; margin-top:12px; font-family:var(--mono); font-size:.74rem; color:var(--muted)}
+  .subrow b{color:var(--sakura-soft); font-weight:500}
+  .bars{margin-top:16px; display:flex; flex-direction:column; gap:9px}
+  .barrow{display:grid; grid-template-columns:52px 1fr 74px; align-items:center; gap:10px; font-family:var(--mono); font-size:.7rem}
+  .barrow .lbl{color:var(--muted); letter-spacing:.08em}
+  .bartrack{height:8px; border-radius:5px; background:rgba(255,255,255,.05); overflow:hidden}
+  .barfill{height:100%; width:0; border-radius:5px; transition:width .35s cubic-bezier(.4,0,.2,1)}
+  .barfill.w{background:linear-gradient(90deg,var(--sakura),var(--gold))}
+  .barfill.j{background:linear-gradient(90deg,var(--indigo-dim),var(--indigo))}
+  .barrow .val{text-align:right; color:var(--text)}
+  .barrow .val.dim{color:var(--muted-dim)}
+
+  /* controls */
+  .controls{padding:6px 20px 22px}
+  section.blk{padding:16px 0; border-top:1px solid var(--line)}
+  section.blk:first-child{border-top:none}
+  .lbl{font-family:var(--maru); font-size:.68rem; letter-spacing:.26em; text-transform:uppercase; color:var(--muted); margin-bottom:12px; display:flex; align-items:center; justify-content:space-between}
+  .lbl .rd{font-family:var(--mono); letter-spacing:.05em; color:var(--sakura-soft); text-transform:none}
+
+  .seg{display:flex; background:rgba(0,0,0,.25); border:1px solid var(--line); border-radius:11px; padding:4px}
+  .seg button{flex:1; border:none; background:transparent; color:var(--muted); font-family:var(--mono); font-size:.82rem; font-weight:500; letter-spacing:.06em; padding:9px 0; border-radius:8px; cursor:pointer; transition:.18s}
+  .seg button.on{background:linear-gradient(135deg,rgba(255,183,197,.16),rgba(123,116,224,.16)); color:var(--text); box-shadow:0 0 0 1px var(--line-strong)}
+  .seg button:hover:not(.on){color:var(--sakura-soft)}
+
+  .chips{display:flex; flex-wrap:wrap; gap:8px}
+  .chip{border:1px solid var(--line); background:rgba(255,255,255,.02); color:var(--muted); font-family:var(--maru); font-weight:500; font-size:.82rem; padding:7px 13px; border-radius:9px; cursor:pointer; transition:.16s}
+  .chip:hover{color:var(--sakura-soft); border-color:var(--line-strong)}
+  .chip.on{color:var(--bg); background:var(--sakura); border-color:var(--sakura); font-weight:700}
+
+  .slider{display:flex; align-items:center; gap:12px}
+  input[type=range]{-webkit-appearance:none; appearance:none; flex:1; height:4px; border-radius:3px; background:linear-gradient(90deg,var(--sakura),var(--indigo)); outline:none; cursor:pointer}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:16px; height:16px; border-radius:50%; background:var(--text); border:3px solid var(--sakura); box-shadow:0 0 8px rgba(255,183,197,.5); cursor:pointer}
+  input[type=range]::-moz-range-thumb{width:16px; height:16px; border-radius:50%; background:var(--text); border:3px solid var(--sakura); box-shadow:0 0 8px rgba(255,183,197,.5); cursor:pointer}
+  .num{font-family:var(--mono); font-size:.78rem; color:var(--sakura-soft); min-width:52px; text-align:right}
+  .two{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+  .two .field .capt{font-family:var(--mono); font-size:.66rem; color:var(--muted); margin-bottom:7px; display:flex; justify-content:space-between}
+  .two .field .capt b{color:var(--sakura-soft)}
+
+  .actions{display:flex; gap:9px; flex-wrap:wrap}
+  .btn{flex:1; min-width:84px; border:1px solid var(--line-strong); background:rgba(255,255,255,.03); color:var(--text); font-family:var(--maru); font-weight:500; font-size:.84rem; padding:11px 0; border-radius:11px; cursor:pointer; transition:.16s; display:flex; align-items:center; justify-content:center; gap:6px}
+  .btn:hover{background:rgba(255,183,197,.1); border-color:var(--sakura)}
+  .btn.primary{background:linear-gradient(135deg,rgba(255,183,197,.2),rgba(123,116,224,.2)); border-color:var(--sakura)}
+  .btn svg{width:14px; height:14px}
+
+  footer{margin-top:30px; padding-top:22px; border-top:1px solid var(--line); font-family:var(--mono); font-size:.7rem; color:var(--muted-dim); letter-spacing:.06em; display:flex; justify-content:space-between; gap:14px; flex-wrap:wrap}
+  footer .k{color:var(--sakura); opacity:.7}
+  a{color:var(--sakura-soft); text-decoration:none}
+  a:hover{color:var(--sakura)}
+
+  :focus-visible{outline:2px solid var(--sakura); outline-offset:2px; border-radius:6px}
+  @media(prefers-reduced-motion:reduce){ *{transition:none!important; animation:none!important} }
+</style>
+</head>
+<body>
+<canvas id="stars"></canvas>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="eyebrow">Gray–Scott System</div>
+      <h1>櫻花<span class="accent">演算</span>
+        <span class="en">Reaction · Diffusion</span>
+      </h1>
+    </div>
+    <div class="stack-badge"><span class="dot"></span>RUST → WASM · 即時運算</div>
+  </header>
+
+  <div class="grid">
+    <!-- STAGE -->
+    <div class="card stage">
+      <div class="canvas-frame">
+        <canvas id="view"></canvas>
+      </div>
+      <div class="cap">
+        <span class="hint">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 20s2-8 8-8 8 8 8 8"/><circle cx="12" cy="7" r="3"/></svg>
+          在畫布上拖曳可播撒新的反應
+        </span>
+        <span id="capGrid">256 × 256</span>
+      </div>
+    </div>
+
+    <!-- SIDE -->
+    <div>
+      <div class="card perf">
+        <div class="top">
+          <div class="engine-name">運算引擎 · <b id="engLabel">WASM</b></div>
+          <div class="fps"><span id="fpsVal">–</span><span>FPS</span></div>
+        </div>
+        <div class="subrow">
+          <div><b id="msVal">–</b> ms/幀</div>
+          <div><b id="thruVal">–</b> 格/秒</div>
+          <div><b id="iterVal">8</b> 迭代/幀</div>
+        </div>
+        <div class="bars">
+          <div class="barrow"><span class="lbl">WASM</span><div class="bartrack"><div class="barfill w" id="barW"></div></div><span class="val" id="valW">–</span></div>
+          <div class="barrow"><span class="lbl">JS</span><div class="bartrack"><div class="barfill j" id="barJ"></div></div><span class="val dim" id="valJ">切換以比較</span></div>
+        </div>
+      </div>
+
+      <div class="card controls">
+        <section class="blk">
+          <div class="lbl">運算引擎</div>
+          <div class="seg" id="engSeg">
+            <button data-eng="wasm" class="on">WASM</button>
+            <button data-eng="js">JavaScript</button>
+          </div>
+        </section>
+
+        <section class="blk">
+          <div class="lbl">圖樣</div>
+          <div class="chips" id="presets">
+            <button class="chip on" data-f="0.0545" data-k="0.0620">珊瑚</button>
+            <button class="chip" data-f="0.0367" data-k="0.0649">分裂</button>
+            <button class="chip" data-f="0.0290" data-k="0.0570">迷宮</button>
+            <button class="chip" data-f="0.0250" data-k="0.0600">斑點</button>
+            <button class="chip" data-f="0.0340" data-k="0.0630">蟲群</button>
+            <button class="chip" data-f="0.0180" data-k="0.0510">流動</button>
+          </div>
+        </section>
+
+        <section class="blk">
+          <div class="lbl">解析度 <span class="rd" id="resReadout">256²＝65,536 格</span></div>
+          <div class="chips" id="resChips">
+            <button class="chip" data-r="128">128</button>
+            <button class="chip" data-r="192">192</button>
+            <button class="chip on" data-r="256">256</button>
+            <button class="chip" data-r="320">320</button>
+            <button class="chip" data-r="384">384</button>
+            <button class="chip" data-r="512">512</button>
+          </div>
+        </section>
+
+        <section class="blk">
+          <div class="lbl">迭代 / 幀 <span class="rd" id="iterReadout">8</span></div>
+          <div class="slider">
+            <input type="range" id="iters" min="1" max="20" step="1" value="8">
+            <span class="num" id="iterNum">8×</span>
+          </div>
+        </section>
+
+        <section class="blk">
+          <div class="lbl">反應參數</div>
+          <div class="two">
+            <div class="field">
+              <div class="capt">Feed <b id="feedNum">0.0545</b></div>
+              <input type="range" id="feed" min="0.008" max="0.070" step="0.0001" value="0.0545">
+            </div>
+            <div class="field">
+              <div class="capt">Kill <b id="killNum">0.0620</b></div>
+              <input type="range" id="kill" min="0.040" max="0.070" step="0.0001" value="0.0620">
+            </div>
+          </div>
+        </section>
+
+        <section class="blk">
+          <div class="lbl">配色</div>
+          <div class="seg" id="paletteSeg">
+            <button data-p="0" class="on">櫻</button>
+            <button data-p="1">墨</button>
+            <button data-p="2">燼</button>
+          </div>
+        </section>
+
+        <section class="blk">
+          <div class="actions">
+            <button class="btn primary" id="btnPlay">
+              <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+              <span id="playTxt">暫停</span>
+            </button>
+            <button class="btn" id="btnReset">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              重置
+            </button>
+            <button class="btn" id="btnRand">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="16" cy="16" r="1.4" fill="currentColor"/><circle cx="16" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="16" r="1.4" fill="currentColor"/></svg>
+              隨機
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <span><span class="k">core</span> Gray-Scott · f32 · 3×3 laplacian</span>
+    <span><span class="k">deploy</span> 單檔 · GitHub Pages ready</span>
+    <span><span class="k">note</span> 內嵌 WASM 為預編譯預覽 · Rust 原始碼另附</span>
+  </footer>
+</div>
+
+<script>
+// ==== embedded prebuilt WASM (compiled from an ABI-identical module) ====
+const WASM_B64 = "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";
+
+// ---- shared colormap (identical to the WASM render, for the JS engine) ----
+function chan(a,b,f){ return (a + ((b-a)*f))|0; }
+function colormap(v, style){
+  let t = v*2.2; if(t>1)t=1; else if(t<0)t=0;
+  let r,g,b;
+  if(style===2){
+    if(t<0.4){const f=t/0.4; r=chan(10,140,f); g=chan(6,30,f); b=chan(10,40,f);}
+    else if(t<0.75){const f=(t-0.4)/0.35; r=chan(140,230,f); g=chan(30,90,f); b=chan(40,50,f);}
+    else{const f=(t-0.75)/0.25; r=chan(230,255,f); g=chan(90,210,f); b=chan(50,120,f);}
+  } else if(style===1){
+    if(t<0.5){const f=t/0.5; r=chan(11,120,f); g=chan(13,90,f); b=chan(28,120,f);}
+    else{const f=(t-0.5)/0.5; r=chan(120,255,f); g=chan(90,220,f); b=chan(120,230,f);}
+  } else {
+    if(t<0.35){const f=t/0.35; r=chan(11,58,f); g=chan(13,46,f); b=chan(28,99,f);}
+    else if(t<0.65){const f=(t-0.35)/0.3; r=chan(58,255,f); g=chan(46,183,f); b=chan(99,197,f);}
+    else{const f=(t-0.65)/0.35; r=chan(255,255,f); g=chan(183,214,f); b=chan(197,140,f);}
+  }
+  return (r|(g<<8)|(b<<16)|(255<<24))>>>0;
+}
+
+// ---- pure-JS Gray-Scott engine (mirrors the WASM core exactly) ----
+class JsEngine {
+  constructor(){ this.kind='js'; }
+  init(w,h){
+    this.W=w; this.H=h; this.N=w*h;
+    this.uA=new Float32Array(this.N); this.vA=new Float32Array(this.N);
+    this.uB=new Float32Array(this.N); this.vB=new Float32Array(this.N);
+    this._rgba=new Uint8ClampedArray(this.N*4);
+    this.phase=0; this.reset();
+  }
+  reset(){
+    this.uA.fill(1); this.vA.fill(0); this.uB.fill(1); this.vB.fill(0);
+    let r=Math.max(3,(Math.min(this.W,this.H)*0.06)|0);
+    this._seedBlock(this.uA,this.vA,this.W>>1,this.H>>1,r);
+    this._seedBlock(this.uB,this.vB,this.W>>1,this.H>>1,r);
+    this.phase=0;
+  }
+  _seedBlock(u,v,cx,cy,r){
+    for(let y=cy-r;y<=cy+r;y++){ if(y<1||y>=this.H-1)continue;
+      for(let x=cx-r;x<=cx+r;x++){ if(x<1||x>=this.W-1)continue;
+        const idx=y*this.W+x; u[idx]=0.5; v[idx]=0.9; } }
+  }
+  setParams(f,k,da,db,dt){ this.feed=f; this.kill=k; this.dA=da; this.dB=db; this.dt=dt; }
+  step(iters){
+    const W=this.W,H=this.H,feed=this.feed,kill=this.kill,dA=this.dA,dB=this.dB,dt=this.dt;
+    for(let it=0;it<iters;it++){
+      let sU,sV,dU,dV;
+      if(this.phase===0){sU=this.uA;sV=this.vA;dU=this.uB;dV=this.vB;}
+      else{sU=this.uB;sV=this.vB;dU=this.uA;dV=this.vA;}
+      for(let y=1;y<H-1;y++){
+        const row=y*W;
+        for(let x=1;x<W-1;x++){
+          const idx=row+x;
+          const u=sU[idx], v=sV[idx];
+          const up=idx-W, dn=idx+W, lf=idx-1, rt=idx+1;
+          const lapU=(sU[up]+sU[dn]+sU[lf]+sU[rt])*0.2+(sU[up-1]+sU[up+1]+sU[dn-1]+sU[dn+1])*0.05-u;
+          const lapV=(sV[up]+sV[dn]+sV[lf]+sV[rt])*0.2+(sV[up-1]+sV[up+1]+sV[dn-1]+sV[dn+1])*0.05-v;
+          const uvv=u*v*v;
+          let nu=u+(dA*lapU-uvv+feed*(1-u))*dt;
+          let nv=v+(dB*lapV+uvv-(kill+feed)*v)*dt;
+          nu = nu>=0?(nu<=1?nu:1):0;
+          nv = nv>=0?(nv<=1?nv:1):0;
+          dU[idx]=nu; dV[idx]=nv;
+        }
+      }
+      this.phase=1-this.phase;
+    }
+  }
+  render(style){
+    const V=this.phase===0?this.vA:this.vB, N=this.N;
+    const buf=new Uint32Array(this._rgba.buffer);
+    for(let i=0;i<N;i++) buf[i]=colormap(V[i],style);
+  }
+  getRGBA(){ return this._rgba; }
+  frontU(){ return (this.phase===0?this.uA:this.uB); }
+  frontV(){ return (this.phase===0?this.vA:this.vB); }
+  seedAt(cx,cy,r,amt){
+    const u=this.frontU(), v=this.frontV(), r2=r*r;
+    for(let y=cy-r;y<=cy+r;y++){ if(y<1||y>=this.H-1)continue;
+      for(let x=cx-r;x<=cx+r;x++){ if(x<1||x>=this.W-1)continue;
+        const dx=x-cx,dy=y-cy; if(dx*dx+dy*dy>r2)continue;
+        const idx=y*this.W+x;
+        v[idx]=Math.min(1,v[idx]+amt);
+        u[idx]=Math.max(0,u[idx]-amt*0.5);
+      } }
+  }
+}
+
+// ---- WASM engine wrapper (same interface as JsEngine) ----
+class WasmEngine {
+  constructor(ex){ this.kind='wasm'; this.ex=ex; }
+  init(w,h){ this.W=w; this.H=h; this.N=w*h; this.ex.init(w,h); }
+  reset(){ this.ex.reset(); }
+  setParams(f,k,da,db,dt){ this.ex.set_params(f,k,da,db,dt); }
+  step(iters){ this.ex.step(iters); }
+  render(style){ this.ex.render(style); }
+  getRGBA(){ return new Uint8ClampedArray(this.ex.memory.buffer, this.ex.rgba_ptr(), this.N*4); }
+  frontU(){ return new Float32Array(this.ex.memory.buffer, this.ex.u_ptr(), this.N); }
+  frontV(){ return new Float32Array(this.ex.memory.buffer, this.ex.v_ptr(), this.N); }
+  seedAt(cx,cy,r,amt){ this.ex.seed(cx,cy,r,amt); }
+}
+
+// ================= app =================
+(async function(){
+  // decode + instantiate wasm
+  const bin = Uint8Array.from(atob(WASM_B64), c=>c.charCodeAt(0));
+  const { instance } = await WebAssembly.instantiate(bin, {
+    env:{ abort(){ throw new Error('wasm abort'); } }
+  });
+  const wasmEngine = new WasmEngine(instance.exports);
+  const jsEngine   = new JsEngine();
+
+  // state
+  let RES=256, ITERS=8, STYLE=0, FEED=0.0545, KILL=0.0620;
+  const DA=1.0, DB=0.5, DT=1.0;
+  let paused=false;
+  let engine = wasmEngine;
+  const perf = { wasm:null, js:null };   // last stable fps per engine
+
+  // dom
+  const $=s=>document.querySelector(s);
+  const view=$('#view'), dctx=view.getContext('2d');
+  const grid=document.createElement('canvas'); const gctx=grid.getContext('2d');
+  let dpr=Math.min(window.devicePixelRatio||1,2);
+
+  function allocGrid(){ grid.width=RES; grid.height=RES; }
+  function fitView(){
+    dpr=Math.min(window.devicePixelRatio||1,2);
+    const css=view.clientWidth||view.parentElement.clientWidth;
+    view.width=Math.max(1,Math.round(css*dpr));
+    view.height=Math.max(1,Math.round(css*dpr));
+    dctx.imageSmoothingEnabled=true; dctx.imageSmoothingQuality='high';
+  }
+
+  function bootEngine(eng, carry){
+    eng.init(RES,RES);
+    eng.setParams(FEED,KILL,DA,DB,DT);
+    if(carry){
+      const nu=eng.frontU(), nv=eng.frontV();
+      nu.set(carry.u); nv.set(carry.v);
+    }
+  }
+
+  function snapshot(){
+    // copy front U/V out to standalone arrays (detached from wasm memory)
+    return { u:engine.frontU().slice(), v:engine.frontV().slice() };
+  }
+
+  // init both display + engine
+  allocGrid(); fitView();
+  bootEngine(engine);
+
+  // draw one frame's pixels to the display
+  function present(){
+    const rgba=engine.getRGBA();
+    const img=new ImageData(rgba, RES, RES);
+    gctx.putImageData(img,0,0);
+    dctx.drawImage(grid, 0,0, view.width, view.height);
+  }
+
+  // ---- main loop ----
+  let last=performance.now(), emaFps=0, emaMs=0, acc=0, frames=0;
+  function loop(now){
+    const dtms=now-last; last=now;
+    const t0=performance.now();
+    if(!paused) engine.step(ITERS);
+    engine.render(STYLE);
+    const compute=performance.now()-t0;
+    present();
+
+    // smoothed metrics
+    const fps = dtms>0 ? 1000/dtms : 0;
+    emaFps = emaFps? emaFps*0.9+fps*0.1 : fps;
+    emaMs  = emaMs?  emaMs*0.9+compute*0.1 : compute;
+    acc+=dtms; frames++;
+    if(acc>=250){
+      const f=Math.round(emaFps);
+      $('#fpsVal').textContent=f;
+      $('#msVal').textContent=emaMs.toFixed(2);
+      const cellsPerSec=(RES*RES*ITERS)*emaFps;
+      $('#thruVal').textContent=fmtNum(cellsPerSec);
+      perf[engine.kind]=emaFps;
+      updateBars();
+      acc=0; frames=0;
+    }
+    requestAnimationFrame(loop);
+  }
+
+  function fmtNum(n){
+    if(n>=1e9) return (n/1e9).toFixed(2)+'B';
+    if(n>=1e6) return (n/1e6).toFixed(1)+'M';
+    if(n>=1e3) return (n/1e3).toFixed(0)+'K';
+    return n.toFixed(0);
+  }
+  function updateBars(){
+    const w=perf.wasm, j=perf.js;
+    const max=Math.max(w||0, j||0, 1);
+    $('#barW').style.width=((w||0)/max*100)+'%';
+    $('#barJ').style.width=((j||0)/max*100)+'%';
+    $('#valW').textContent = w? Math.round(w)+' fps' : '–';
+    const vj=$('#valJ');
+    if(j){ vj.textContent=Math.round(j)+' fps'; vj.classList.remove('dim'); }
+    else { vj.textContent='切換以比較'; vj.classList.add('dim'); }
+  }
+  requestAnimationFrame(loop);
+
+  // ---- interactions ----
+  // engine toggle
+  $('#engSeg').addEventListener('click', e=>{
+    const b=e.target.closest('button'); if(!b)return;
+    const kind=b.dataset.eng; if((kind==='wasm')===(engine.kind==='wasm'))return;
+    [...$('#engSeg').children].forEach(x=>x.classList.toggle('on',x===b));
+    const carry=snapshot();
+    engine = kind==='wasm'? wasmEngine : jsEngine;
+    bootEngine(engine, carry);
+    $('#engLabel').textContent = kind==='wasm'?'WASM':'JavaScript';
+    emaFps=0; emaMs=0;   // reset smoothing so the new engine's fps settles cleanly
+  });
+
+  // presets
+  $('#presets').addEventListener('click', e=>{
+    const b=e.target.closest('button'); if(!b)return;
+    [...$('#presets').children].forEach(x=>x.classList.toggle('on',x===b));
+    FEED=parseFloat(b.dataset.f); KILL=parseFloat(b.dataset.k);
+    syncParamUI(); applyParams(); resetField();
+  });
+
+  // resolution
+  $('#resChips').addEventListener('click', e=>{
+    const b=e.target.closest('button'); if(!b)return;
+    [...$('#resChips').children].forEach(x=>x.classList.toggle('on',x===b));
+    RES=parseInt(b.dataset.r,10);
+    allocGrid();
+    // both engines must re-init at new size; state can't carry across sizes
+    bootEngine(engine);
+    perf.wasm=null; perf.js=null; updateBars();
+    $('#capGrid').textContent=RES+' × '+RES;
+    $('#resReadout').textContent=RES+'²＝'+(RES*RES).toLocaleString('en-US')+' 格';
+  });
+
+  // iterations
+  const itEl=$('#iters');
+  itEl.addEventListener('input', ()=>{
+    ITERS=parseInt(itEl.value,10);
+    $('#iterNum').textContent=ITERS+'×';
+    $('#iterReadout').textContent=ITERS;
+    $('#iterVal').textContent=ITERS;
+  });
+
+  // feed / kill sliders
+  const feedEl=$('#feed'), killEl=$('#kill');
+  feedEl.addEventListener('input', ()=>{ FEED=parseFloat(feedEl.value); $('#feedNum').textContent=FEED.toFixed(4); applyParams(); clearPresetSel(); });
+  killEl.addEventListener('input', ()=>{ KILL=parseFloat(killEl.value); $('#killNum').textContent=KILL.toFixed(4); applyParams(); clearPresetSel(); });
+
+  // palette
+  $('#paletteSeg').addEventListener('click', e=>{
+    const b=e.target.closest('button'); if(!b)return;
+    [...$('#paletteSeg').children].forEach(x=>x.classList.toggle('on',x===b));
+    STYLE=parseInt(b.dataset.p,10);
+  });
+
+  // actions
+  $('#btnPlay').addEventListener('click', ()=>{
+    paused=!paused;
+    $('#playTxt').textContent=paused?'播放':'暫停';
+    $('#btnPlay').querySelector('svg').innerHTML = paused
+      ? '<path d="M7 5l12 7-12 7z"/>'
+      : '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
+  });
+  $('#btnReset').addEventListener('click', resetField);
+  $('#btnRand').addEventListener('click', ()=>{
+    const pool=[...$('#presets').children];
+    const pick=pool[(Math.random()*pool.length)|0];
+    FEED=parseFloat(pick.dataset.f)+(Math.random()-0.5)*0.002;
+    KILL=parseFloat(pick.dataset.k)+(Math.random()-0.5)*0.002;
+    pool.forEach(x=>x.classList.remove('on'));
+    syncParamUI(); applyParams(); resetField();
+  });
+
+  function applyParams(){ wasmEngine.setParams(FEED,KILL,DA,DB,DT); jsEngine.setParams(FEED,KILL,DA,DB,DT); if(engine.setParams)engine.setParams(FEED,KILL,DA,DB,DT); }
+  function resetField(){ engine.reset(); }
+  function clearPresetSel(){ [...$('#presets').children].forEach(x=>x.classList.remove('on')); }
+  function syncParamUI(){
+    feedEl.value=FEED; killEl.value=KILL;
+    $('#feedNum').textContent=FEED.toFixed(4);
+    $('#killNum').textContent=KILL.toFixed(4);
+  }
+
+  // ---- painting on the canvas ----
+  let painting=false;
+  function seedFromEvent(e){
+    const rect=view.getBoundingClientRect();
+    const px=(e.clientX-rect.left)/rect.width;
+    const py=(e.clientY-rect.top)/rect.height;
+    const gx=Math.floor(px*RES), gy=Math.floor(py*RES);
+    if(gx<0||gy<0||gx>=RES||gy>=RES)return;
+    const br=Math.max(3,(RES/45)|0);
+    engine.seedAt(gx,gy,br,0.9);
+  }
+  view.addEventListener('pointerdown', e=>{ painting=true; view.setPointerCapture(e.pointerId); seedFromEvent(e); });
+  view.addEventListener('pointermove', e=>{ if(painting) seedFromEvent(e); });
+  view.addEventListener('pointerup',   ()=>{ painting=false; });
+  view.addEventListener('pointercancel',()=>{ painting=false; });
+
+  // resize
+  let rz; window.addEventListener('resize', ()=>{ clearTimeout(rz); rz=setTimeout(fitView,120); });
+
+  // ---- starfield ----
+  (function stars(){
+    const c=$('#stars'), x=c.getContext('2d'); let W,H,pts;
+    const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+    function size(){ W=c.width=innerWidth; H=c.height=innerHeight;
+      pts=Array.from({length:Math.min(150,(W*H/12000)|0)},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.3+0.2,p:Math.random()*Math.PI*2,s:Math.random()*0.9+0.3})); }
+    size(); addEventListener('resize',size);
+    function frame(t){
+      x.clearRect(0,0,W,H);
+      for(const p of pts){
+        const a=reduce?0.5:(0.35+0.35*Math.sin(t*0.001*p.s+p.p));
+        x.beginPath(); x.arc(p.x,p.y,p.r,0,7); x.fillStyle=`rgba(255,220,235,${a})`; x.fill();
+      }
+      if(!reduce) requestAnimationFrame(frame);
+    }
+    if(reduce){ frame(0); } else requestAnimationFrame(frame);
+  })();
+})();
+</script>
+</body>
+</html>
